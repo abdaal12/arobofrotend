@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import "./index.css";
 
 const API_URL = import.meta.env.VITE_API_URL;
@@ -8,10 +8,15 @@ export default function App() {
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isListening, setIsListening] = useState(false);
 
-  // Reuse same Recognition instance (important for mobile)
+  const messagesEndRef = useRef(null);
   const recognitionRef = useRef(null);
 
-  // INIT SPEECH RECOGNITION ONLY ON FIRST USER ACTION
+  // AUTO SCROLL TO BOTTOM WHEN MESSAGE ADDED
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  // INIT SPEECH RECOGNITION (ON FIRST CLICK ONLY)
   const initRecognition = () => {
     if (recognitionRef.current) return;
 
@@ -28,7 +33,6 @@ export default function App() {
     recognition.continuous = false;
     recognition.interimResults = false;
 
-    // When speech result comes
     recognition.onresult = async (e) => {
       const text = e.results[0][0].transcript;
 
@@ -44,7 +48,6 @@ export default function App() {
         });
 
         const data = await res.json();
-
         setMessages((prev) => [...prev, { sender: "bot", text: data.answer }]);
         speak(data.answer);
       } catch (err) {
@@ -52,13 +55,8 @@ export default function App() {
       }
     };
 
-    recognition.onerror = () => {
-      setIsListening(false);
-    };
-
-    recognition.onend = () => {
-      setIsListening(false);
-    };
+    recognition.onerror = () => setIsListening(false);
+    recognition.onend = () => setIsListening(false);
 
     recognitionRef.current = recognition;
   };
@@ -73,7 +71,7 @@ export default function App() {
     speech.onstart = () => setIsSpeaking(true);
     speech.onend = () => setIsSpeaking(false);
 
-    window.speechSynthesis.cancel(); // SAFARI FIX
+    window.speechSynthesis.cancel();
     window.speechSynthesis.speak(speech);
   };
 
@@ -82,10 +80,8 @@ export default function App() {
     setIsSpeaking(false);
   };
 
-  // START MIC (ALLOWED ONLY AFTER USER CLICK)
   const startListening = () => {
-    stopSpeaking(); // audio must stop before mic (mobile rule)
-
+    stopSpeaking();
     initRecognition();
 
     try {
@@ -106,12 +102,16 @@ export default function App() {
             {m.text}
           </div>
         ))}
+        <div ref={messagesEndRef} />
       </div>
 
       {/* MIC BUTTON */}
       <div className="mic-area">
-        <button className="mic-btn" onClick={startListening}>
-          {isListening ? "🎙️ Listening..." : "🎤 Speak"}
+        <button
+          className={`mic-btn ${isListening ? "listening" : ""}`}
+          onClick={startListening}
+        >
+          🎤
         </button>
       </div>
 
