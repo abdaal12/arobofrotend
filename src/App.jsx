@@ -1,31 +1,20 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import "./index.css";
+
 const API_URL = import.meta.env.VITE_API_URL;
+
 export default function App() {
   const [messages, setMessages] = useState([]);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isListening, setIsListening] = useState(false);
 
-  //  TEXT TO SPEECH 
-  const speak = (text) => {
-    const speech = new SpeechSynthesisUtterance(text);
-    speech.pitch = 1.2;
-    speech.rate = 1;
-    speech.volume = 1;
+  // Reuse same Recognition instance (important for mobile)
+  const recognitionRef = useRef(null);
 
-    speech.onstart = () => setIsSpeaking(true);
-    speech.onend = () => setIsSpeaking(false);
+  // INIT SPEECH RECOGNITION ONLY ON FIRST USER ACTION
+  const initRecognition = () => {
+    if (recognitionRef.current) return;
 
-    window.speechSynthesis.speak(speech);
-  };
-
-  // STOP SPEAKING 
-  const stopSpeaking = () => {
-    window.speechSynthesis.cancel();
-    setIsSpeaking(false);
-  };
-
-  // HANDLE MICROPHONE 
-  const handleVoice = () => {
     const Recognition =
       window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -36,29 +25,75 @@ export default function App() {
 
     const recognition = new Recognition();
     recognition.lang = "en-US";
-    recognition.start();
+    recognition.continuous = false;
+    recognition.interimResults = false;
 
+    // When speech result comes
     recognition.onresult = async (e) => {
       const text = e.results[0][0].transcript;
 
-      // Adds user's message
       setMessages((prev) => [...prev, { sender: "user", text }]);
+      setIsListening(false);
 
-      // Sends to backend
-      const res = await fetch(`${API_URL}/ask`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: text }),
-      });
+      // Send to backend
+      try {
+        const res = await fetch(`${API_URL}/ask`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: text }),
+        });
 
-      const data = await res.json();
+        const data = await res.json();
 
-      // Add bot message
-      setMessages((prev) => [...prev, { sender: "bot", text: data.answer }]);
-
-      // Speak answer
-      speak(data.answer);
+        setMessages((prev) => [...prev, { sender: "bot", text: data.answer }]);
+        speak(data.answer);
+      } catch (err) {
+        console.log("API error:", err);
+      }
     };
+
+    recognition.onerror = () => {
+      setIsListening(false);
+    };
+
+    recognition.onend = () => {
+      setIsListening(false);
+    };
+
+    recognitionRef.current = recognition;
+  };
+
+  // TEXT TO SPEECH
+  const speak = (text) => {
+    const speech = new SpeechSynthesisUtterance(text);
+    speech.pitch = 1.1;
+    speech.rate = 1;
+    speech.volume = 1;
+
+    speech.onstart = () => setIsSpeaking(true);
+    speech.onend = () => setIsSpeaking(false);
+
+    window.speechSynthesis.cancel(); // SAFARI FIX
+    window.speechSynthesis.speak(speech);
+  };
+
+  const stopSpeaking = () => {
+    window.speechSynthesis.cancel();
+    setIsSpeaking(false);
+  };
+
+  // START MIC (ALLOWED ONLY AFTER USER CLICK)
+  const startListening = () => {
+    stopSpeaking(); // audio must stop before mic (mobile rule)
+
+    initRecognition();
+
+    try {
+      recognitionRef.current.start();
+      setIsListening(true);
+    } catch (e) {
+      console.log("Mic restart blocked:", e);
+    }
   };
 
   return (
@@ -73,12 +108,14 @@ export default function App() {
         ))}
       </div>
 
-      {/* Microphone Button */}
+      {/* MIC BUTTON */}
       <div className="mic-area">
-        <button className="mic-btn" onClick={handleVoice}>🎤</button>
+        <button className="mic-btn" onClick={startListening}>
+          {isListening ? "🎙️ Listening..." : "🎤 Speak"}
+        </button>
       </div>
 
-      {/* STOP Button (visible only when speaking) */}
+      {/* STOP SPEAKING */}
       {isSpeaking && (
         <button className="stop-btn" onClick={stopSpeaking}>
           ⛔ Stop
